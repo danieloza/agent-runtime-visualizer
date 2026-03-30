@@ -106,6 +106,13 @@ Open:
 - `run_4102` customer-impact workflow routed to approval
 - `run_4103` blocked finance ERP write after prompt injection signal and incident escalation
 
+## Proof Assets
+
+- [Dashboard walkthrough](docs/assets/screen-01-dashboard.png)
+- [Live approval action](docs/assets/screen-02-live-approval.png)
+- [Operator console state](docs/assets/screen-03-operator-console.png)
+- [LinkedIn post draft](docs/LINKEDIN_POST.md)
+
 ## What This Project Proves
 
 - AI runtime visualization can be grounded in structured traces, not decorative chat bubbles
