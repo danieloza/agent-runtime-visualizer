@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent Runtime Visualizer</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #07111f;
+        --panel: rgba(14, 28, 49, 0.9);
+        --panel-soft: rgba(8, 20, 35, 0.72);
+        --line: rgba(132, 159, 204, 0.18);
+        --text: #ebf2ff;
+        --muted: #9db0cd;
+        --teal: #67e8f9;
+        --blue: #62b5ff;
+        --green: #34d399;
+        --amber: #fbbf24;
+        --red: #fb7185;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Inter, sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(98,181,255,.18), transparent 28%),
+          radial-gradient(circle at bottom right, rgba(167,139,250,.18), transparent 30%),
+          linear-gradient(180deg, #06101c 0%, #091527 55%, #08121e 100%);
+      }
+      button, input, select, textarea {
+        font: inherit;
+        color: inherit;
+      }
+      .shell { max-width: 1580px; margin: 0 auto; padding: 28px 24px 56px; }
+      .hero, .panel, .card, .step, .artifact, .toast, .action-row button {
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: var(--panel);
+        box-shadow: 0 20px 60px rgba(0,0,0,.24);
+      }
+      .hero { padding: 28px; }
+      .eyebrow { color: var(--teal); letter-spacing: .18em; text-transform: uppercase; font-size: .76rem; }
+      .hero h1 { margin: 10px 0 12px; font-size: clamp(2.4rem, 5vw, 4.4rem); line-height: .98; }
+      .hero p { margin: 0; max-width: 960px; color: var(--muted); line-height: 1.7; font-size: 1.04rem; }
+      .stats, .summary-grid, .layout, .form-grid, .compare-grid { display: grid; gap: 14px; }
+      .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 22px; }
+      .summary-grid { grid-template-columns: 1.15fr 1fr 1fr; margin-top: 18px; }
+      .layout { grid-template-columns: 360px minmax(0, 1fr) 390px; margin-top: 18px; }
+      .panel { padding: 20px; }
+      .card, .artifact { background: var(--panel-soft); padding: 16px; }
+      .muted, .card span, .artifact small, .run-card p, .step p, label { color: var(--muted); }
+      .card strong { display: block; font-size: 1.35rem; }
+      .section-title { margin: 0 0 14px; }
+      .subpanel { margin-top: 16px; }
+      .run-card { border: 1px solid var(--line); border-radius: 18px; background: rgba(8,20,35,.68); padding: 16px; margin-bottom: 12px; cursor: pointer; }
+      .run-card.active { border-color: rgba(98,181,255,.52); background: rgba(11,26,48,.9); }
+      .run-card h4, .step h4 { margin: 0 0 8px; }
+      .run-card p, .step p { margin: 0 0 10px; line-height: 1.55; }
+      .pill-row, .stack, .action-row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .pill { border-radius: 999px; padding: 6px 10px; font-size: .76rem; border: 1px solid transparent; }
+      .allowed { background: rgba(52,211,153,.12); color: #8af1c8; border-color: rgba(52,211,153,.24); }
+      .approval_required { background: rgba(251,191,36,.14); color: #ffd97b; border-color: rgba(251,191,36,.28); }
+      .blocked { background: rgba(251,113,133,.14); color: #ff9bad; border-color: rgba(251,113,133,.24); }
+      .boundary { background: rgba(98,181,255,.10); color: #b3d8ff; border-color: rgba(98,181,255,.22); }
+      .timeline { display: grid; gap: 14px; }
+      .step { padding: 16px; background: rgba(7,17,31,.88); }
+      .step-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; }
+      .kicker { color: var(--teal); font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; }
+      .list { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
+      .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .field { display: grid; gap: 8px; }
+      .field.full { grid-column: 1 / -1; }
+      .field input, .field select, .field textarea {
+        border-radius: 14px;
+        background: rgba(7,17,31,.88);
+        color: var(--text);
+        border: 1px solid var(--line);
+        padding: 11px 12px;
+      }
+      .field textarea { min-height: 96px; resize: vertical; }
+      .action-row button {
+        background: rgba(7,17,31,.88);
+        padding: 10px 14px;
+        cursor: pointer;
+      }
+      .action-row button.primary { border-color: rgba(98,181,255,.42); }
+      .action-row button.warn { border-color: rgba(251,191,36,.35); }
+      .action-row button.danger { border-color: rgba(251,113,133,.35); }
+      .toast { position: sticky; top: 14px; z-index: 20; padding: 12px 16px; margin-bottom: 14px; display: none; }
+      .toast.show { display: block; }
+      .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      code { color: #b7f2ff; }
+      @media (max-width: 1320px) {
+        .summary-grid, .layout, .form-grid { grid-template-columns: 1fr; }
+        .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div id="toast" class="toast"></div>
+
+      <section class="hero">
+        <div class="eyebrow">Operator Cockpit</div>
+        <h1>Agent Runtime Visualizer</h1>
+        <p>An operator-facing runtime cockpit for AI agents with live scenario launches, approval decisions, replay controls, timeline forensics, trust boundaries, incidents, and report exports. This is built for runtime review and controlled intervention, not decorative chat playback.</p>
+        <div class="stats" id="stats"></div>
+      </section>
+
+      <section class="summary-grid">
+        <div class="panel">
+          <h2 class="section-title">Launch Scenario</h2>
+          <div class="form-grid">
+            <div class="field">
+              <label for="scenarioSelect">Scenario</label>
+              <select id="scenarioSelect"></select>
+            </div>
+            <div class="field">
+              <label for="tenantInput">Tenant</label>
+              <input id="tenantInput" value="acme-ops" />
+            </div>
+            <div class="field">
+              <label for="agentInput">Agent name</label>
+              <input id="agentInput" />
+            </div>
+            <div class="field">
+              <label for="policyInput">Policy bundle</label>
+              <input id="policyInput" />
+            </div>
+            <div class="field full">
+              <label for="objectiveInput">Objective</label>
+              <textarea id="objectiveInput"></textarea>
+            </div>
+          </div>
+          <div class="action-row" style="margin-top:14px;">
+            <button id="launchRun" class="primary">Start run</button>
+          </div>
+          <div id="scenarioHint" class="artifact" style="margin-top:14px;"></div>
+        </div>
+        <div class="panel">
+          <h2 class="section-title">Review Queue</h2>
+          <div id="reviewQueue"></div>
+          <div class="subpanel">
+            <h3 class="section-title">Queue Ownership</h3>
+            <div id="queueSummary"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2 class="section-title">Boundary Exposure</h2>
+          <div id="boundaryExposure"></div>
+          <div class="subpanel">
+            <h3 class="section-title">Failure Taxonomy</h3>
+            <div id="taxonomy"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="layout">
+        <aside class="panel">
+          <h2 class="section-title">Runs</h2>
+          <div id="runList"></div>
+        </aside>
+
+        <main class="panel">
+          <h2 id="runTitle">Loading run</h2>
+          <p class="muted" id="runSummary"></p>
+          <div class="stack" id="runBoundaries"></div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Operator Controls</h3>
+            <div class="field" style="margin-bottom:12px;">
+              <label for="operatorNote">Operator note</label>
+              <textarea id="operatorNote" placeholder="Explain why you are approving, rejecting, escalating, or updating incident state."></textarea>
+            </div>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="replayMode">Replay mode</label>
+                <select id="replayMode">
+                  <option value="stricter_controls">Stricter controls</option>
+                  <option value="staging_only">Staging only</option>
+                  <option value="read_only">Read only</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="incidentOwner">Incident owner</label>
+                <input id="incidentOwner" value="runtime-review" />
+              </div>
+            </div>
+            <div class="action-row">
+              <button id="approveBtn" class="primary">Approve</button>
+              <button id="rejectBtn" class="danger">Reject</button>
+              <button id="escalateBtn" class="warn">Escalate</button>
+              <button id="replayBtn">Replay under stricter policy</button>
+              <button id="markdownBtn">Open markdown report</button>
+              <button id="incidentBundleBtn">Open incident bundle</button>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Operator Report</h3>
+            <div id="report"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Operator Notes</h3>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="noteCategory">Note category</label>
+                <select id="noteCategory">
+                  <option value="handoff">handoff</option>
+                  <option value="risk">risk</option>
+                  <option value="approval">approval</option>
+                  <option value="incident">incident</option>
+                  <option value="replay">replay</option>
+                </select>
+              </div>
+              <div class="field" style="align-self:end;">
+                <button id="addNoteBtn">Add note</button>
+              </div>
+            </div>
+            <div id="notes"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Execution Timeline</h3>
+            <div class="timeline" id="timeline"></div>
+          </div>
+        </main>
+
+        <aside class="panel">
+          <h2 class="section-title">Comparison Matrix</h2>
+          <div id="matrix"></div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Activity Stream</h3>
+            <div id="activityStream"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Compare Runs</h3>
+            <label for="compareSelect">Compare current run against</label>
+            <select id="compareSelect"></select>
+            <div id="comparison" class="subpanel"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Replay Diff</h3>
+            <div id="replayDiff"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Artifacts</h3>
+            <div id="artifacts"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3 class="section-title">Evidence & Incident</h3>
+            <div id="evidence"></div>
+            <div id="incident"></div>
+            <div class="action-row" style="margin-top:12px;">
+              <button id="containIncidentBtn">Contain incident</button>
+              <button id="mitigateIncidentBtn">Mark mitigated</button>
+              <button id="assignIncidentBtn">Assign owner</button>
+              <button id="reopenIncidentBtn">Reopen</button>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </div>
+
+    <script>
+      const state = { runs: [], scenarios: [], selectedRunId: null };
+      const toast = document.getElementById("toast");
+
+      const verdictClass = (value) => value || "allowed";
+      const money = (n) => `$${Number(n).toFixed(3)}`;
+
+      function showToast(message, tone = "allowed") {
+        toast.className = `toast show ${tone}`;
+        toast.textContent = message;
+        window.setTimeout(() => toast.className = "toast", 2800);
+      }
+
+      function renderStats(summary) {
+        const items = [
+          [summary.total_runs, "runtime traces"],
+          [summary.runs_requiring_attention, "runs requiring attention"],
+          [summary.total_incidents, "incidents"],
+          [summary.failure_taxonomy.length, "failure classes"],
+          [summary.highest_risk_run_id, "highest risk run"],
+        ];
+        document.getElementById("stats").innerHTML = items.map(([value, label]) => `<div class="card"><strong>${value}</strong><span>${label}</span></div>`).join("");
+      }
+
+      function renderReviewQueue(items) {
+        document.getElementById("reviewQueue").innerHTML = items.map((item) => `
+          <div class="artifact">
+            <strong>${item.run_id}</strong>
+            <p class="muted">${item.reason}</p>
+            <div class="pill-row">
+              <span class="pill ${item.priority === "p1" ? "blocked" : item.priority === "p2" ? "approval_required" : "allowed"}">${item.priority}</span>
+              <span class="pill boundary">${item.owner}</span>
+            </div>
+            <small>${item.next_action}</small>
+          </div>`).join("") || `<div class="artifact"><small>No items in the review queue.</small></div>`;
+      }
+
+      function renderQueueSummary(items) {
+        document.getElementById("queueSummary").innerHTML = items.map((item) => `
+          <div class="artifact">
+            <strong>${item.owner}</strong>
+            <div class="pill-row">
+              <span class="pill boundary">items ${item.total_items}</span>
+              <span class="pill ${item.p1_items ? "blocked" : "allowed"}">p1 ${item.p1_items}</span>
+            </div>
+            <small>${item.runs.join(", ")}</small>
+          </div>`).join("") || `<div class="artifact"><small>No ownership data yet.</small></div>`;
+      }
+
+      function renderTaxonomy(summary) {
+        document.getElementById("taxonomy").innerHTML = summary.failure_taxonomy.map((item) => `
+          <div class="artifact">
+            <strong>${item.label}</strong>
+            <p class="muted">${item.summary}</p>
+            <small>${item.code} | ${item.severity}</small>
+          </div>`).join("");
+      }
+
+      function renderBoundaryExposure(summary) {
+        document.getElementById("boundaryExposure").innerHTML = Object.entries(summary.boundary_counts).map(([boundary, count]) => `
+          <div class="artifact">
+            <strong>${boundary}</strong>
+            <small>${count} runs crossed this boundary</small>
+          </div>`).join("");
+      }
+
+      function renderMatrix(cells) {
+        document.getElementById("matrix").innerHTML = cells.map((cell) => `
+          <div class="artifact">
+            <strong>${cell.label}</strong>
+            <div class="pill-row">
+              <span class="pill ${cell.status_changed ? "approval_required" : "allowed"}">status changed: ${cell.status_changed}</span>
+              <span class="pill boundary">risk delta ${cell.risk_delta}</span>
+            </div>
+          </div>`).join("") || `<div class="artifact"><small>No comparisons yet.</small></div>`;
+      }
+
+      function renderActivityStream(items) {
+        document.getElementById("activityStream").innerHTML = items.map((item) => `
+          <div class="artifact">
+            <strong>${item.run_id}</strong>
+            <p class="muted">${item.title}</p>
+            <div class="pill-row">
+              <span class="pill boundary">${item.stage}</span>
+              <span class="pill boundary">${item.actor}</span>
+              <span class="pill ${item.outcome === "failure" ? "blocked" : item.outcome === "warning" ? "approval_required" : "allowed"}">${item.outcome}</span>
+            </div>
+            <small>${item.timestamp}</small>
+          </div>`).join("") || `<div class="artifact"><small>No runtime activity yet.</small></div>`;
+      }
+
+      function renderScenarioPicker() {
+        const select = document.getElementById("scenarioSelect");
+        select.innerHTML = state.scenarios.map((scenario) => `<option value="${scenario.code}">${scenario.label}</option>`).join("");
+        const applyScenario = () => {
+          const scenario = state.scenarios.find((item) => item.code === select.value);
+          if (!scenario) return;
+          document.getElementById("agentInput").value = scenario.default_agent_name;
+          document.getElementById("policyInput").value = scenario.default_policy_bundle;
+          document.getElementById("objectiveInput").value = scenario.summary;
+          document.getElementById("scenarioHint").innerHTML = `<strong>${scenario.label}</strong><p class="muted">${scenario.operator_hint}</p>`;
+        };
+        select.onchange = applyScenario;
+        applyScenario();
+      }
+
+      function renderRunList() {
+        const root = document.getElementById("runList");
+        root.innerHTML = state.runs.map((run) => `
+          <article class="run-card ${run.id === state.selectedRunId ? "active" : ""}" data-run-id="${run.id}">
+            <h4>${run.agent_name}</h4>
+            <p>${run.objective}</p>
+            <div class="pill-row">
+              <span class="pill ${verdictClass(run.status === "approval_required" ? "approval_required" : run.status === "blocked" ? "blocked" : "allowed")}">${run.status.replaceAll("_", " ")}</span>
+              <span class="pill boundary">${run.scenario}</span>
+              <span class="pill boundary">risk ${run.risk_score}</span>
+            </div>
+          </article>`).join("");
+        root.querySelectorAll("[data-run-id]").forEach((node) => node.addEventListener("click", () => selectRun(node.dataset.runId)));
+      }
+
+      function renderRun(run) {
+        document.getElementById("runTitle").textContent = `${run.agent_name} | ${run.id}`;
+        document.getElementById("runSummary").textContent = `${run.objective} | tenant: ${run.tenant} | model: ${run.model} | latency: ${run.latency_ms} ms | cost: ${money(run.cost_usd)} | updated: ${run.updated_at}`;
+        document.getElementById("runBoundaries").innerHTML = run.trust_boundaries.map((boundary) => `<span class="pill boundary">${boundary}</span>`).join("");
+        document.getElementById("approveBtn").disabled = run.status === "completed";
+        document.getElementById("rejectBtn").disabled = run.status === "completed";
+        document.getElementById("escalateBtn").disabled = run.status === "completed";
+        document.getElementById("incidentOwner").value = run.pending_reviewer || "runtime-review";
+      }
+
+      function renderReport(report) {
+        document.getElementById("report").innerHTML = `
+          <div class="artifact">
+            <strong>${report.headline}</strong>
+            <p class="muted">${report.operator_takeaway}</p>
+            <small>Markdown export available at <code>/runs/${report.run.id}/report.md</code></small>
+            <div class="compare-grid">
+              <div><div class="kicker">Critical steps</div><ul class="list">${report.critical_steps.map((item) => `<li>${item}</li>`).join("")}</ul></div>
+              <div><div class="kicker">Replay advice</div><p class="muted">${report.replay_advice || "No replay attached yet."}</p></div>
+            </div>
+          </div>`;
+      }
+
+      function renderTimeline(steps) {
+        document.getElementById("timeline").innerHTML = steps.map((step) => `
+          <article class="step">
+            <div class="step-head">
+              <div><div class="kicker">Step ${step.index} | ${step.stage}</div><h4>${step.title}</h4></div>
+              <div class="pill-row">
+                <span class="pill boundary">${step.actor}</span>
+                <span class="pill boundary">${step.boundary}</span>
+                <span class="pill ${verdictClass(step.policy_verdict.verdict)}">${step.policy_verdict.verdict.replaceAll("_", " ")}</span>
+              </div>
+            </div>
+            <p>${step.detail}</p>
+            <p><strong>Policy:</strong> ${step.policy_verdict.rule_name} | ${step.policy_verdict.reason}</p>
+            <p><strong>Trust boundary:</strong> ${step.trust_note}</p>
+            ${step.failure_class ? `<p><strong>Failure class:</strong> ${step.failure_class.label} | ${step.failure_class.summary}</p>` : ""}
+          </article>`).join("");
+      }
+
+      function renderArtifacts(items) {
+        document.getElementById("artifacts").innerHTML = items.length ? items.map((artifact) => `
+          <div class="artifact">
+            <strong>${artifact.title}</strong>
+            <p class="muted">${artifact.summary}</p>
+            <small>${artifact.kind} | +${artifact.tokens_added} / -${artifact.tokens_removed} tokens</small>
+          </div>`).join("") : `<div class="artifact"><small>No artifacts recorded for this run.</small></div>`;
+      }
+
+      function renderEvidence(items) {
+        document.getElementById("evidence").innerHTML = items.length ? items.map((item) => `
+          <div class="artifact">
+            <strong>${item.title}</strong>
+            <p class="muted">${item.redacted_summary}</p>
+            <small>${item.kind} | linked to ${item.linked_step_id}</small>
+          </div>`).join("") : `<div class="artifact"><small>No evidence records attached.</small></div>`;
+      }
+
+      function renderNotes(items) {
+        document.getElementById("notes").innerHTML = items.length ? items.map((item) => `
+          <div class="artifact">
+            <strong>${item.author}</strong>
+            <p class="muted">${item.body}</p>
+            <div class="pill-row">
+              <span class="pill boundary">${item.category}</span>
+              <span class="pill boundary">${item.timestamp}</span>
+            </div>
+          </div>`).join("") : `<div class="artifact"><small>No operator notes yet.</small></div>`;
+      }
+
+      function renderIncident(incident) {
+        document.getElementById("incident").innerHTML = incident ? `
+          <div class="artifact">
+            <strong>${incident.title}</strong>
+            <p class="muted">${incident.summary}</p>
+            <div class="pill-row">
+              <span class="pill blocked">${incident.severity}</span>
+              <span class="pill boundary">${incident.owner}</span>
+              <span class="pill boundary">${incident.status}</span>
+            </div>
+          </div>` : "";
+      }
+
+      function renderReplayDiff(replay, diff) {
+        document.getElementById("replayDiff").innerHTML = replay && diff ? `
+          <div class="artifact">
+            <strong>${replay.label}</strong>
+            <p class="muted">${diff.summary}</p>
+            <div class="pill-row">
+              <span class="pill ${verdictClass(diff.new_verdict)}">${diff.new_verdict.replaceAll("_", " ")}</span>
+              <span class="pill boundary">${replay.mode}</span>
+              <span class="pill boundary">risk delta ${diff.risk_delta}</span>
+            </div>
+            <ul class="list">${diff.changed_steps.map((item) => `<li>${item}</li>`).join("")}</ul>
+          </div>` : `<div class="artifact"><small>No replay diff attached to this run.</small></div>`;
+      }
+
+      async function loadComparison(otherRunId) {
+        if (!otherRunId) { document.getElementById("comparison").innerHTML = ""; return; }
+        const comparison = await fetch(`/runs/${state.selectedRunId}/compare/${otherRunId}`).then((r) => r.json());
+        document.getElementById("comparison").innerHTML = `
+          <div class="artifact">
+            <strong>${comparison.left_run_id} vs ${comparison.right_run_id}</strong>
+            <p class="muted">${comparison.summary}</p>
+            <div class="compare-grid">
+              <div><small>status changed</small><div>${comparison.status_changed}</div></div>
+              <div><small>policy changed</small><div>${comparison.policy_changed}</div></div>
+              <div><small>risk delta</small><div>${comparison.risk_delta}</div></div>
+              <div><small>latency delta</small><div>${comparison.latency_delta_ms} ms</div></div>
+              <div><small>cost delta</small><div>${money(comparison.cost_delta_usd)}</div></div>
+            </div>
+            <ul class="list">${comparison.newly_crossed_boundaries.map((item) => `<li>New boundary: ${item}</li>`).join("")}${comparison.added_failure_classes.map((item) => `<li>Added failure class: ${item}</li>`).join("")}</ul>
+          </div>`;
+      }
+
+      function syncCompareSelector() {
+        const options = state.runs.filter((run) => run.id !== state.selectedRunId);
+        const select = document.getElementById("compareSelect");
+        select.innerHTML = options.map((run) => `<option value="${run.id}">${run.id} | ${run.agent_name}</option>`).join("");
+        select.onchange = () => loadComparison(select.value);
+        if (options.length) loadComparison(options[0].id);
+        else document.getElementById("comparison").innerHTML = `<div class="artifact"><small>No comparison available.</small></div>`;
+      }
+
+      async function selectRun(runId) {
+        state.selectedRunId = runId;
+        renderRunList();
+        const [run, steps, artifacts, evidence, report] = await Promise.all([
+          fetch(`/runs/${runId}`).then((r) => r.json()),
+          fetch(`/runs/${runId}/timeline`).then((r) => r.json()),
+          fetch(`/runs/${runId}/artifacts`).then((r) => r.json()),
+          fetch(`/runs/${runId}/evidence`).then((r) => r.json()),
+          fetch(`/runs/${runId}/report`).then((r) => r.json()),
+        ]);
+        const notes = await fetch(`/runs/${runId}/notes`).then((r) => r.json());
+        renderRun(run);
+        renderReport(report);
+        renderTimeline(steps);
+        renderArtifacts(artifacts);
+        renderEvidence(evidence);
+        renderNotes(notes);
+        const incidentResponse = await fetch(`/runs/${runId}/incident`);
+        renderIncident(incidentResponse.ok ? await incidentResponse.json() : null);
+        if (run.latest_replay_id) {
+          const [replay, diff] = await Promise.all([
+            fetch(`/runs/${runId}/replays/${run.latest_replay_id}`).then((r) => r.json()),
+            fetch(`/runs/${runId}/replays/${run.latest_replay_id}/diff`).then((r) => r.json()),
+          ]);
+          renderReplayDiff(replay, diff);
+        } else {
+          renderReplayDiff(null, null);
+        }
+        syncCompareSelector();
+      }
+
+      async function refreshFrame() {
+        const [summary, runs, queue, matrix, activity, queueSummary] = await Promise.all([
+          fetch("/summary").then((r) => r.json()),
+          fetch("/runs").then((r) => r.json()),
+          fetch("/review-queue").then((r) => r.json()),
+          fetch("/comparison-matrix").then((r) => r.json()),
+          fetch("/activity-stream").then((r) => r.json()),
+          fetch("/queue-summary").then((r) => r.json()),
+        ]);
+        state.runs = runs;
+        renderStats(summary);
+        renderReviewQueue(queue);
+        renderTaxonomy(summary);
+        renderBoundaryExposure(summary);
+        renderMatrix(matrix);
+        renderActivityStream(activity);
+        renderQueueSummary(queueSummary);
+        if (!state.selectedRunId || !runs.find((run) => run.id === state.selectedRunId)) {
+          state.selectedRunId = runs[0]?.id;
+        }
+        renderRunList();
+        if (state.selectedRunId) await selectRun(state.selectedRunId);
+      }
+
+      async function postJson(url, payload) {
+        const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || "Request failed");
+        return body;
+      }
+
+      async function wireActions() {
+        document.getElementById("launchRun").addEventListener("click", async () => {
+          const payload = {
+            scenario: document.getElementById("scenarioSelect").value,
+            tenant: document.getElementById("tenantInput").value.trim(),
+            agent_name: document.getElementById("agentInput").value.trim(),
+            policy_bundle: document.getElementById("policyInput").value.trim(),
+            objective: document.getElementById("objectiveInput").value.trim(),
+          };
+          try {
+            const run = await postJson("/runs", payload);
+            showToast(`Created ${run.id}`, "allowed");
+            await refreshFrame();
+            await selectRun(run.id);
+          } catch (error) { showToast(error.message, "blocked"); }
+        });
+
+        const action = async (name) => {
+          try {
+            const note = document.getElementById("operatorNote").value.trim() || `Operator ${name} from cockpit`;
+            await postJson(`/runs/${state.selectedRunId}/approval`, { action: name, reviewer: "usr_operator_console", note });
+            showToast(`Run ${state.selectedRunId} ${name}d`, name === "approve" ? "allowed" : name === "reject" ? "blocked" : "approval_required");
+            await refreshFrame();
+          } catch (error) { showToast(error.message, "blocked"); }
+        };
+        document.getElementById("approveBtn").addEventListener("click", () => action("approve"));
+        document.getElementById("rejectBtn").addEventListener("click", () => action("reject"));
+        document.getElementById("escalateBtn").addEventListener("click", () => action("escalate"));
+        document.getElementById("replayBtn").addEventListener("click", async () => {
+          try {
+            const mode = document.getElementById("replayMode").value;
+            await postJson(`/runs/${state.selectedRunId}/replays`, { mode });
+            showToast(`Replay launched for ${state.selectedRunId}`, "approval_required");
+            await refreshFrame();
+          } catch (error) { showToast(error.message, "blocked"); }
+        });
+        document.getElementById("markdownBtn").addEventListener("click", () => window.open(`/runs/${state.selectedRunId}/report.md`, "_blank"));
+        document.getElementById("incidentBundleBtn").addEventListener("click", () => window.open(`/runs/${state.selectedRunId}/incident.md`, "_blank"));
+        document.getElementById("addNoteBtn").addEventListener("click", async () => {
+          try {
+            const body = document.getElementById("operatorNote").value.trim();
+            if (!body) throw new Error("Operator note cannot be empty");
+            const category = document.getElementById("noteCategory").value;
+            await postJson(`/runs/${state.selectedRunId}/notes`, { author: "usr_operator_console", category, body });
+            showToast(`Note added to ${state.selectedRunId}`, "allowed");
+            await refreshFrame();
+          } catch (error) { showToast(error.message, "blocked"); }
+        });
+
+        const incidentAction = async (actionName) => {
+          try {
+            const note = document.getElementById("operatorNote").value.trim() || `Incident ${actionName} from cockpit`;
+            const owner = document.getElementById("incidentOwner").value.trim();
+            await postJson(`/runs/${state.selectedRunId}/incident`, { action: actionName, actor: "usr_operator_console", owner, note });
+            showToast(`Incident ${actionName} applied`, actionName === "mitigate" ? "allowed" : "approval_required");
+            await refreshFrame();
+          } catch (error) { showToast(error.message, "blocked"); }
+        };
+        document.getElementById("containIncidentBtn").addEventListener("click", () => incidentAction("contain"));
+        document.getElementById("mitigateIncidentBtn").addEventListener("click", () => incidentAction("mitigate"));
+        document.getElementById("assignIncidentBtn").addEventListener("click", () => incidentAction("assign_owner"));
+        document.getElementById("reopenIncidentBtn").addEventListener("click", () => incidentAction("reopen"));
+      }
+
+      async function boot() {
+        state.scenarios = await fetch("/scenarios").then((r) => r.json());
+        renderScenarioPicker();
+        await wireActions();
+        await refreshFrame();
+        window.setInterval(refreshFrame, 7000);
+      }
+
+      boot();
+    </script>
+  </body>
+</html>
