@@ -5,3 +5,4 @@ __pycache__/
 src/*.egg-info/
 src/**/*.egg-info/
 output/
+docs/LINKEDIN_POST*.md
