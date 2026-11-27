@@ -2,6 +2,9 @@
 
 > Operator-facing console for AI agents with live scenario launches, approval decisions, trust boundaries, incidents, and replay diffs.
 
+> [!NOTE]
+> **Archived** early prototype (March 2026), continued in [agent-control-plane](https://github.com/danieloza/agent-control-plane), then [AGIP](https://github.com/danieloza/agentic-governance-intelligence-platform). See the [lineage](https://github.com/danieloza/agentic-governance-intelligence-platform#lineage).
+
 ## Why this project exists
 
 Most agent demos show that a tool call happened. Operators need to know much more:
